@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>SES Palma · Plan 2027</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:wght@400..700&family=Inter:wght@400;500;600&display=swap">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #F6F2EA; color: #1A1815; font-family: Inter, sans-serif; }
+.pag { display: grid; grid-template-columns: 1fr 1fr; min-height: 100%; }
+.foto { background: #2a2620 url(portada.jpg) center 30% / cover; min-height: 100%; }
+.lado { display: flex; flex-direction: column; justify-content: center; padding: 8vh 7vw; gap: 26px; }
+.eyebrow { font-size: 13px; font-weight: 600; letter-spacing: 4px; text-transform: uppercase; color: #A6463A; margin: 0; }
+h1 { font-family: 'Bodoni Moda', serif; font-weight: 500; font-size: clamp(56px, 8vw, 112px); line-height: 1; margin: 0; }
+.lead { font-size: 18px; line-height: 1.5; color: #4A443A; margin: 0; max-width: 30em; }
+form { display: flex; flex-direction: column; gap: 12px; max-width: 360px; margin-top: 10px; }
+label { font-size: 14px; font-weight: 600; }
+.fila { display: flex; gap: 10px; }
+input[type=password] { flex: 1; font: 16px Inter, sans-serif; padding: 13px 14px; border: 1px solid #C9BFAE; border-radius: 4px; background: #fff; color: #1A1815; }
+input[type=password]:focus { outline: 2px solid #C9A776; border-color: #C9A776; }
+button { font: 600 15px Inter, sans-serif; padding: 13px 22px; border: 0; border-radius: 4px; background: #1A1815; color: #F6F2EA; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+.recordar { display: flex; gap: 8px; align-items: center; font-size: 14px; color: #4A443A; font-weight: 400; }
+.msg { min-height: 20px; font-size: 14px; color: #A6463A; margin: 0; }
+.pie { font-size: 12px; color: #8A8275; margin: 0; }
+@media (max-width: 760px) {
+  .pag { grid-template-columns: 1fr; grid-template-rows: 42vh auto; }
+  .lado { padding: 30px 24px 40px; gap: 18px; }
+}
+</style>
+</head>
+<body>
+<main class="pag">
+  <div class="foto" role="img" aria-label="Modelo con camisa de lino teja y bañador estampado de SES Palma"></div>
+  <section class="lado">
+    <p class="eyebrow">SES Palma · Dossier para socios</p>
+    <h1>Plan 2027</h1>
+    <p class="lead">Ventas, cuentas y caja de SES para 2027, en un tablero que se recorre con el ratón o con el dedo.</p>
+    <form id="f">
+      <label for="clave">Contraseña</label>
+      <div class="fila"><input id="clave" type="password" autocomplete="current-password" autofocus required><button id="b">Entrar</button></div>
+      <label class="recordar"><input type="checkbox" id="rec" checked> Recordar en este dispositivo</label>
+      <p class="msg" id="msg" role="alert"></p>
+    </form>
+    <p class="pie">Documento privado. No lo reenvíes.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+async function abrir(clave) {
+  $('b').disabled = true; $('msg').style.color = '#4A443A'; $('msg').textContent = 'Abriendo el plan…';
+  try {
+    const [bin, cfg] = await Promise.all([fetch('plan.bin').then(r => r.arrayBuffer()), fetch('plan.json').then(r => r.json())]);
+    const u = new Uint8Array(bin), sal = u.slice(0, 16), iv = u.slice(16, 28), cif = u.slice(28);
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
+    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sal, iterations: cfg.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    let plano;
+    try { plano = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k, cif)); }
+    catch (e) { localStorage.removeItem('ses_plan_clave'); throw new Error('mala'); }
+    if ($('rec').checked) localStorage.setItem('ses_plan_clave', clave);
+    const n = new DataView(plano.buffer).getUint32(0), ind = JSON.parse(new TextDecoder().decode(plano.slice(4, 4 + n))), d0 = 4 + n;
+    const urls = {};
+    for (const [ruta, [ini, lon, tipo]] of Object.entries(ind)) if (ruta !== '__html__')
+      urls[ruta] = URL.createObjectURL(new Blob([plano.slice(d0 + ini, d0 + ini + lon)], { type: tipo }));
+    const [hi, hl] = ind.__html__;
+    let html = new TextDecoder().decode(plano.slice(d0 + hi, d0 + hi + hl));
+    html = html.replace(/(img\/[A-Za-z0-9_.\/-]+\.(?:jpg|png|gif|webp))|deck\.css/g, m => urls[m] || m);
+    html = html.replace('<head>', '<head><script>window.__IMG=' + JSON.stringify(urls) + '<\/script>');
+    window.__IMG = urls;
+    document.open(); document.write(html); document.close();
+  } catch (e) {
+    $('b').disabled = false; $('msg').style.color = '#A6463A';
+    $('msg').textContent = e.message === 'mala' ? 'Contraseña incorrecta' : 'No se ha podido abrir. Prueba a recargar la página.';
+  }
+}
+$('f').addEventListener('submit', e => { e.preventDefault(); abrir($('clave').value.trim()); });
+const guardada = localStorage.getItem('ses_plan_clave'); if (guardada) { $('clave').value = guardada; abrir(guardada); }
+</script>
+</body>
+</html>
